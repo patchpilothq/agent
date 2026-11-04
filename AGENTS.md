@@ -18,9 +18,14 @@ including this file.
 ## Toolchain
 
 - **(MUST)** Run every command from `agent/`, through `make`, which forces
-  module mode whatever `GO111MODULE` the shell has. Go 1.26.
-- **(MUST)** Keep the Go version identical in `go.mod` and
-  `.woodpecker/agent.yaml`.
+  module mode whatever `GO111MODULE` the shell has. Go 1.26.10, pinned as
+  `toolchain` in `go.mod`: the standard library is compiled into every
+  binary, so a fix in it reaches the field only through this line.
+- **(MUST)** Keep the Go version identical in `go.mod` and the image tags
+  of `.woodpecker/agent.yaml`, `agent-release.yaml` and `mirror.yaml`,
+  exact to the patch release. A floating tag (`golang:1.26-bookworm`) is
+  whatever the CI node pulled last: on 2026-11-04 it still built with
+  1.26.9, a week after 1.26.10 fixed GO-2026-6809.
 - **(MUST)** Build with `make build`: static binaries (`CGO_ENABLED=0`) for
   amd64, arm64 and armhf (ARMv6). A binary that links the system's C
   library stops running on the old releases the product exists to show.
