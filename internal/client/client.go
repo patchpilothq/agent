@@ -119,7 +119,12 @@ type Session struct {
 	Collect     func(ctx context.Context) (State, error)
 	Fingerprint func() string
 	Lists       func() any
-	Log         *log.Logger
+	// Kernel, if set, reads the running kernel's facts for the "kernel"
+	// message, sent when the server's welcome asks for it and whenever the
+	// facts change; the configuration only when the server does not hold
+	// it already.
+	Kernel func() KernelFacts
+	Log    *log.Logger
 	// OnMessage gets every message from the server but "welcome";
 	// OnConnect runs after each hello. Both may be nil.
 	OnMessage func(ctx context.Context, msg map[string]any)
@@ -145,6 +150,15 @@ type State interface {
 	Digest() string
 	Full() any
 	DeltaFrom(base State) any
+}
+
+// KernelFacts are the running kernel's (PROTOCOL.md, "kernel"): Config and
+// Modules are nil when they could not be read, ConfigDigest names Config.
+type KernelFacts struct {
+	Release      string
+	Config       map[string]string
+	ConfigDigest string
+	Modules      []string
 }
 
 // ErrNotConnected is what Send answers while there is no connection.
@@ -245,7 +259,9 @@ func (s *Session) once(ctx context.Context) error {
 
 	// The welcome names the state the server holds. Without report_digest
 	// the server reads only whole reports, sent on every change.
+	// Without kernel_config_digest the server does not read "kernel".
 	deltas, held := false, ""
+	kernelWanted, kernelHeld := false, ""
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -257,6 +273,10 @@ func (s *Session) once(ctx context.Context) error {
 			if digest, ok := msg["report_digest"]; ok {
 				deltas = true
 				held, _ = digest.(string)
+			}
+			if digest, ok := msg["kernel_config_digest"]; ok {
+				kernelWanted = true
+				kernelHeld, _ = digest.(string)
 			}
 		}
 	case <-time.After(s.WelcomeWithin):
@@ -311,11 +331,37 @@ func (s *Session) once(ctx context.Context) error {
 		sentLists = b
 		return conn.Write(ctx, websocket.MessageText, b)
 	}
+	var sentKernel []byte // the last kernel message sent, without its configuration
+	kernel := func() error {
+		if !kernelWanted || s.Kernel == nil {
+			return nil
+		}
+		k := s.Kernel()
+		msg := map[string]any{"type": "kernel", "release": k.Release, "config_digest": nil, "modules": k.Modules}
+		if k.ConfigDigest != "" {
+			msg["config_digest"] = k.ConfigDigest
+		}
+		key, err := json.Marshal(msg)
+		if err != nil || (bytes.Equal(key, sentKernel) && k.ConfigDigest == kernelHeld) {
+			return err
+		}
+		if k.ConfigDigest != "" && k.ConfigDigest != kernelHeld {
+			msg["config"] = k.Config
+		}
+		if err := s.send(ctx, conn, msg); err != nil {
+			return err
+		}
+		sentKernel, kernelHeld = key, k.ConfigDigest
+		return nil
+	}
 
 	if err := report(false); err != nil {
 		return err
 	}
 	if err := lists(); err != nil {
+		return err
+	}
+	if err := kernel(); err != nil {
 		return err
 	}
 	s.Log.Printf("connected to %s", s.Server)
@@ -363,6 +409,9 @@ func (s *Session) once(ctx context.Context) error {
 					return err
 				}
 				if err := lists(); err != nil {
+					return err
+				}
+				if err := kernel(); err != nil {
 					return err
 				}
 			}

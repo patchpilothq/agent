@@ -124,6 +124,33 @@ lists, after `welcome` and whenever it changes:
 Agents up to 0.1.0 sent both inside `report`, as `lists_refreshed_at` and
 `lists_error`; the server still reads them there.
 
+`kernel` — what the running kernel contains, so that a CVE in code the
+kernel was built without, or in a driver that is not loaded, can be told
+apart from one in code that runs. Sent after `welcome` when the server's
+`welcome` carries `kernel_config_digest`, and whenever it changes:
+
+```json
+{"type": "kernel", "release": "6.1.0-25-amd64",
+ "config_digest": "<digest>",
+ "config": {"CONFIG_NET": "y", "CONFIG_NF_TABLES": "m", …},
+ "modules": ["ext4", "nf_tables", "nfnetlink"]}
+```
+
+- `release` — the running kernel, as in `system.kernel`.
+- `config` — every option of the running kernel's configuration set to `y`
+  or `m`, from `/boot/config-<release>` or, without it, the kernel's own
+  `/proc/config.gz`. Options not set are left out. It is sent only when
+  `config_digest` differs from the server's `kernel_config_digest`: once
+  per kernel, not on every connection.
+- `config_digest` — the SHA-256, in lowercase hex, of one
+  `<option>=<value>` line per option, each ending in a line feed, the lines
+  sorted by their bytes; `null`, and `config` left out, when no
+  configuration could be read.
+- `modules` — the names of the loaded modules, sorted (the first column of
+  `/proc/modules`); `null` when it cannot be read.
+
+Sent from 0.4.0 on.
+
 That is everything the agent reads. It reads no file contents beyond these,
 no databases, no environment.
 
@@ -185,7 +212,9 @@ its state is the one the server holds.
 where `report_digest` is the digest of the state the server holds for this
 agent, or `null`. A server whose `welcome` has no `report_digest` key at all
 reads only `report`, and the agent sends it the whole state on every
-change.
+change. `kernel_config_digest` is the `config_digest` of the kernel
+configuration the server holds, or `null`; without the key the server does
+not read `kernel`, and the agent sends none.
 
 `report_ack` — `{"type": "report_ack", "digest": "<digest>"}`: the server
 holds the state of the `report` or `report_delta` it just read.

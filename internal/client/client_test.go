@@ -270,6 +270,76 @@ func TestTheListsGoAsTheirOwnMessageWhenTheyChange(t *testing.T) {
 	silence(t, got)
 }
 
+func TestTheKernelsConfigurationGoesOnceAndItsModulesWhenTheyChange(t *testing.T) {
+	got := make(chan map[string]any, 10)
+	srv := socketServer(t, got, `{"type":"welcome","server_id":"s1","report_digest":"a","kernel_config_digest":null}`, ack)
+	defer srv.Close()
+	var version, loaded atomic.Int32
+	s := session(srv, &version)
+	s.Kernel = func() KernelFacts {
+		modules := []string{"nf_tables"}
+		if loaded.Load() == 1 {
+			modules = append(modules, "wireguard")
+		}
+		return KernelFacts{Release: "6.1.0-25-amd64", Config: map[string]string{"CONFIG_NET": "y"}, ConfigDigest: "c1", Modules: modules}
+	}
+	s.Fingerprint = func() string { return string(rune('a'+version.Load())) + string(rune('a'+loaded.Load())) }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+
+	receive(t, got) // hello
+	m := receive(t, got)
+	if m["type"] != "kernel" || m["release"] != "6.1.0-25-amd64" || m["config_digest"] != "c1" {
+		t.Fatalf("on connecting %v", m)
+	}
+	if config, _ := m["config"].(map[string]any); config["CONFIG_NET"] != "y" {
+		t.Fatalf("the server holds no configuration, got %v", m["config"])
+	}
+	silence(t, got)
+	loaded.Store(1)
+	m = receive(t, got)
+	if _, ok := m["config"]; ok || m["type"] != "kernel" || len(m["modules"].([]any)) != 2 {
+		t.Fatalf("after a module was loaded %v", m)
+	}
+	silence(t, got)
+}
+
+func TestAServerHoldingTheConfigurationGetsOnlyTheModules(t *testing.T) {
+	got := make(chan map[string]any, 10)
+	srv := socketServer(t, got, `{"type":"welcome","server_id":"s1","report_digest":"a","kernel_config_digest":"c1"}`, ack)
+	defer srv.Close()
+	var version atomic.Int32
+	s := session(srv, &version)
+	s.Kernel = func() KernelFacts {
+		return KernelFacts{Release: "r", Config: map[string]string{"CONFIG_NET": "y"}, ConfigDigest: "c1", Modules: nil}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+
+	receive(t, got) // hello
+	m := receive(t, got)
+	if _, ok := m["config"]; ok || m["type"] != "kernel" || m["modules"] != nil {
+		t.Fatalf("got %v", m)
+	}
+}
+
+func TestAServerThatDoesNotAskGetsNoKernelMessage(t *testing.T) {
+	got := make(chan map[string]any, 10)
+	srv := socketServer(t, got, `{"type":"welcome","server_id":"s1","report_digest":"a"}`, ack)
+	defer srv.Close()
+	var version atomic.Int32
+	s := session(srv, &version)
+	s.Kernel = func() KernelFacts { return KernelFacts{Release: "r"} }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+
+	receive(t, got) // hello
+	silence(t, got)
+}
+
 func TestARejectedCredentialEndsTheSession(t *testing.T) {
 	srv := socketServer(t, make(chan map[string]any, 10), `{"type":"welcome","server_id":"s1"}`, nil)
 	defer srv.Close()

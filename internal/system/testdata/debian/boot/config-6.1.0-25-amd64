@@ -1,0 +1,10 @@
+#
+# Automatically generated file; DO NOT EDIT.
+#
+CONFIG_NET=y
+CONFIG_INET=y
+CONFIG_NF_TABLES=m
+# CONFIG_DRM_I915 is not set
+CONFIG_LOCALVERSION=""
+CONFIG_HZ=250
+CONFIG_E1000E=m

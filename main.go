@@ -134,7 +134,12 @@ func serve(ctx context.Context, server, credentialPath, requestsDir string, logg
 			r, err := report.Collect(ctx, report.Machine())
 			return state{r}, err
 		},
-		Lists:       func() any { return report.ReadLists(report.Machine()) },
+		Lists: func() any { return report.ReadLists(report.Machine()) },
+		Kernel: func() client.KernelFacts {
+			release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+			k := system.ReadKernel("", strings.TrimSpace(string(release)))
+			return client.KernelFacts{Release: k.Release, Config: k.Config, ConfigDigest: k.ConfigDigest, Modules: k.Modules}
+		},
 		Fingerprint: fingerprint,
 		Log:         logger,
 		OnMessage: func(_ context.Context, msg map[string]any) {
