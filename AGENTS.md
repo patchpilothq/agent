@@ -18,7 +18,7 @@ including this file.
 ## Toolchain
 
 - **(MUST)** Run every command from `agent/`, through `make`, which forces
-  module mode whatever `GO111MODULE` the shell has. Go 1.26.10, pinned as
+  module mode whatever `GO111MODULE` the shell has. Go 1.26.12, pinned as
   `toolchain` in `go.mod`: the standard library is compiled into every
   binary, so a fix in it reaches the field only through this line.
 - **(MUST)** Keep the Go version identical in `go.mod` and the image tags
