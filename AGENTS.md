@@ -57,7 +57,8 @@ including this file.
 ## What the agent may do
 
 - **(MUST NOT)** Give the agent a capability beyond reporting the server's
-  inventory and installing pending updates of installed packages from the
+  inventory, asking the programs listed in `PROTOCOL.md` (`programs`) for
+  their version, and installing pending updates of installed packages from the
   sources configured on the machine. No remote shell, no command line
   received from the server, no new package source, no removed package, no
   reboot. The closed list is what limits a compromise of PatchPilot, and the
@@ -67,6 +68,13 @@ including this file.
   machine's configuration, or send anything beyond the server's package and
   system state. Each of these is published as something the agent does not
   do.
+
+- **(MUST NOT)** Run a program of the machine's owner outside
+  `internal/programs`, or loosen its bounds: names, places and arguments
+  compiled in, only a file nobody but root can have changed, an empty
+  environment, a time and an output limit. The program runs with the agent's
+  rights, so a file somebody else could write would hand them the agent's
+  credential. Every bound has a refusal test there.
 
 ## Root
 

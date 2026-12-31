@@ -124,7 +124,11 @@ type Session struct {
 	// facts change; the configuration only when the server does not hold
 	// it already.
 	Kernel func() KernelFacts
-	Log    *log.Logger
+	// Programs, if set, finds the programs of the "programs" message, sent
+	// when the server's welcome asks for it and whenever they change. It
+	// runs beside the connection, never twice at once: it may take a while.
+	Programs func(ctx context.Context) any
+	Log      *log.Logger
 	// OnMessage gets every message from the server but "welcome";
 	// OnConnect runs after each hello. Both may be nil.
 	OnMessage func(ctx context.Context, msg map[string]any)
@@ -138,6 +142,8 @@ type Session struct {
 
 	mu   sync.Mutex
 	conn *websocket.Conn
+
+	programsMu sync.Mutex
 
 	// The last state the server acknowledged, across reconnects: what a
 	// delta is taken from.
@@ -262,6 +268,7 @@ func (s *Session) once(ctx context.Context) error {
 	// Without kernel_config_digest the server does not read "kernel".
 	deltas, held := false, ""
 	kernelWanted, kernelHeld := false, ""
+	programsWanted := false
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -278,6 +285,7 @@ func (s *Session) once(ctx context.Context) error {
 				kernelWanted = true
 				kernelHeld, _ = digest.(string)
 			}
+			programsWanted, _ = msg["programs"].(bool)
 		}
 	case <-time.After(s.WelcomeWithin):
 	}
@@ -355,6 +363,17 @@ func (s *Session) once(ctx context.Context) error {
 		return nil
 	}
 
+	var sentPrograms []byte
+	foundPrograms := make(chan any, 1)
+	finding := false
+	programs := func() {
+		if !programsWanted || s.Programs == nil || finding {
+			return
+		}
+		finding = true
+		go func() { foundPrograms <- s.findPrograms(ctx) }()
+	}
+
 	if err := report(false); err != nil {
 		return err
 	}
@@ -364,6 +383,7 @@ func (s *Session) once(ctx context.Context) error {
 	if err := kernel(); err != nil {
 		return err
 	}
+	programs()
 	s.Log.Printf("connected to %s", s.Server)
 	if s.OnConnect != nil {
 		s.OnConnect(ctx)
@@ -395,6 +415,19 @@ func (s *Session) once(ctx context.Context) error {
 					return err
 				}
 			}
+		case found := <-foundPrograms:
+			finding = false
+			b, err := json.Marshal(map[string]any{"type": "programs", "programs": found})
+			if err != nil {
+				return err
+			}
+			if bytes.Equal(b, sentPrograms) {
+				continue
+			}
+			if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
+				return err
+			}
+			sentPrograms = b
 		case <-ping.C:
 			pctx, pcancel := context.WithTimeout(ctx, 10*time.Second)
 			err := conn.Ping(pctx)
@@ -414,9 +447,17 @@ func (s *Session) once(ctx context.Context) error {
 				if err := kernel(); err != nil {
 					return err
 				}
+				programs()
 			}
 		}
 	}
+}
+
+// findPrograms waits for a search an earlier connection started.
+func (s *Session) findPrograms(ctx context.Context) any {
+	s.programsMu.Lock()
+	defer s.programsMu.Unlock()
+	return s.Programs(ctx)
 }
 
 // read hands the welcome and the server's answers about reports to the

@@ -340,6 +340,48 @@ func TestAServerThatDoesNotAskGetsNoKernelMessage(t *testing.T) {
 	silence(t, got)
 }
 
+func TestTheProgramsGoWhenTheyChange(t *testing.T) {
+	got := make(chan map[string]any, 10)
+	srv := socketServer(t, got, `{"type":"welcome","server_id":"s1","report_digest":"a","programs":true}`, ack)
+	defer srv.Close()
+	var version, updated atomic.Int32
+	s := session(srv, &version)
+	s.Programs = func(context.Context) any { return []int32{updated.Load()} }
+	s.Fingerprint = func() string { return string(rune('a'+version.Load())) + string(rune('a'+updated.Load())) }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+
+	receive(t, got) // hello
+	if m := receive(t, got); m["type"] != "programs" || m["programs"].([]any)[0] != float64(0) {
+		t.Fatalf("on connecting %v", m)
+	}
+	silence(t, got)
+	updated.Store(1)
+	if m := receive(t, got); m["type"] != "programs" || m["programs"].([]any)[0] != float64(1) {
+		t.Fatalf("after an update %v", m)
+	}
+	silence(t, got)
+}
+
+func TestAServerThatDoesNotAskHasNoProgramRun(t *testing.T) {
+	got := make(chan map[string]any, 10)
+	srv := socketServer(t, got, `{"type":"welcome","server_id":"s1","report_digest":"a"}`, ack)
+	defer srv.Close()
+	var version, ran atomic.Int32
+	s := session(srv, &version)
+	s.Programs = func(context.Context) any { ran.Add(1); return nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+
+	receive(t, got) // hello
+	silence(t, got)
+	if ran.Load() != 0 {
+		t.Fatal("the programs were looked for")
+	}
+}
+
 func TestARejectedCredentialEndsTheSession(t *testing.T) {
 	srv := socketServer(t, make(chan map[string]any, 10), `{"type":"welcome","server_id":"s1"}`, nil)
 	defer srv.Close()

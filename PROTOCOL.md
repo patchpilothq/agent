@@ -151,6 +151,45 @@ apart from one in code that runs. Sent after `welcome` when the server's
 
 Sent from 0.4.0 on.
 
+`programs` — five server programs that are often installed without apt, and
+their versions, so that their CVEs can be named. Sent after `welcome` when
+the server's `welcome` carries `"programs": true`, and whenever it changes:
+
+```json
+{"type": "programs", "programs": [
+  {"name": "k3s", "path": "/usr/local/bin/k3s", "version": "1.32.3+k3s1"},
+  {"name": "gitea", "path": "/usr/local/bin/gitea", "version": null}]}
+```
+
+The agent looks for each at `/usr/local/bin/<name>`, `/usr/bin/<name>` and
+`/opt/<name>/<name>`, and asks the one it finds by running it with one
+fixed argument:
+
+| `name` | Command |
+| --- | --- |
+| `k3s` | `k3s --version` |
+| `traefik` | `traefik version` |
+| `caddy` | `caddy version` |
+| `prometheus` | `prometheus --version` |
+| `gitea` | `gitea --version` |
+
+These names, places and commands are compiled into the agent
+(`internal/programs`); the server can neither add nor change one. A program
+runs as the agent's own user, without root, inside the agent's sandbox,
+with an empty environment and no input, and is killed after ten seconds or
+more than 4 KB of output, of which only the version is sent. It is run only when nobody
+but root can have put it there or changed it: a regular file, no link, that
+root owns and nobody else can write, in directories of which the same is
+true. It runs again when the file's size or time changed, or an hour after
+it gave no version.
+
+- `version` — as the program names it, without a leading `v`; `null` when
+  the program was not run, or gave none.
+- A file that belongs to a package (`dpkg -S`) is not run and not listed:
+  `packages` has it.
+
+Sent from 0.5.0 on.
+
 That is everything the agent reads. It reads no file contents beyond these,
 no databases, no environment.
 
@@ -214,7 +253,8 @@ agent, or `null`. A server whose `welcome` has no `report_digest` key at all
 reads only `report`, and the agent sends it the whole state on every
 change. `kernel_config_digest` is the `config_digest` of the kernel
 configuration the server holds, or `null`; without the key the server does
-not read `kernel`, and the agent sends none.
+not read `kernel`, and the agent sends none. `programs` is `true` when the
+server reads `programs`; without it the agent looks for none and runs none.
 
 `report_ack` — `{"type": "report_ack", "digest": "<digest>"}`: the server
 holds the state of the `report` or `report_delta` it just read.

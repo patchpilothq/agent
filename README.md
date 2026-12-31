@@ -11,7 +11,10 @@ which updates are waiting, and it installs those updates when you press
 
 ## What it does, and what it does not
 
-- **It runs as root**, because installing packages needs root.
+- **It does not run as root.** It runs as its own user in a systemd
+  sandbox. Installing packages needs root, so a separate update step does
+  it: `apt-get` with options fixed at install, which the agent can start and
+  cannot change.
 - **It only connects outbound.** It opens the connection to PatchPilot; no
   port is opened on your server, and PatchPilot holds no SSH key.
 - **It can do two things:** report the server's package state, and install
@@ -19,6 +22,11 @@ which updates are waiting, and it installs those updates when you press
   sources your server already uses. It has no remote shell and runs no
   command it is sent. It never adds a package source, never removes a
   package and never reboots.
+- **It asks five programs for their version** — K3s, Traefik, Caddy,
+  Prometheus and Gitea, where they were installed without apt — by running
+  each with its version command, without root, and only when nobody but root
+  can have changed the program. [`PROTOCOL.md`](PROTOCOL.md) lists the
+  commands.
 - **It sends your server's package and system state** — never your files,
   your databases or your environment.
 - **Removing it changes nothing.** Your package sources and configuration

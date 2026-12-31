@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/patchpilothq/agent/internal/client"
+	"github.com/patchpilothq/agent/internal/programs"
 	"github.com/patchpilothq/agent/internal/report"
 	runs "github.com/patchpilothq/agent/internal/run"
 	"github.com/patchpilothq/agent/internal/selfupdate"
@@ -125,6 +126,7 @@ func serve(ctx context.Context, server, credentialPath, requestsDir string, logg
 		Log:         logger,
 		Context:     ctx,
 	}
+	finder := &programs.Finder{}
 	session := &client.Session{
 		Server:     server,
 		Credential: cred,
@@ -140,6 +142,7 @@ func serve(ctx context.Context, server, credentialPath, requestsDir string, logg
 			k := system.ReadKernel("", strings.TrimSpace(string(release)))
 			return client.KernelFacts{Release: k.Release, Config: k.Config, ConfigDigest: k.ConfigDigest, Modules: k.Modules}
 		},
+		Programs:    func(ctx context.Context) any { return finder.Find(ctx) },
 		Fingerprint: fingerprint,
 		Log:         logger,
 		OnMessage: func(_ context.Context, msg map[string]any) {
@@ -236,7 +239,7 @@ func (s state) DeltaFrom(base client.State) any { return s.Report.DeltaFrom(base
 // fingerprint changes when anything a report is read from may have changed.
 func fingerprint() string {
 	var b strings.Builder
-	for _, path := range []string{
+	for _, path := range append(programs.Paths(),
 		"/var/lib/dpkg/status",
 		"/var/lib/apt/lists",
 		"/var/lib/apt/extended_states",
@@ -244,7 +247,7 @@ func fingerprint() string {
 		"/var/log/apt/history.log",
 		filepath.Join(step.RunsDir, "lists-refreshed"),
 		filepath.Join(step.RunsDir, "lists-error"),
-	} {
+	) {
 		if info, err := os.Stat(path); err == nil {
 			fmt.Fprintf(&b, "%s %d %d;", path, info.ModTime().UnixNano(), info.Size())
 		} else {
